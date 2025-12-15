@@ -19,7 +19,10 @@ module Homebrew
         success = 0
         failure = 0
 
-        entries.each do |entry|
+
+        entries_info = entries.each do |entry|
+          next if Homebrew::Bundle::Skipper.skip? entry
+
           name = entry.name
           args = [name]
           options = {}
@@ -49,9 +52,16 @@ module Homebrew
             options = entry.options
             Homebrew::Bundle::TapInstaller
           end
-
           next if cls.nil?
-          next if Homebrew::Bundle::Skipper.skip? entry
+
+          [verb, args, options, cls]
+        end
+
+        # Fetch all formulae and casks first in parallel with a single call to `brew fetch` and passing all their names as arguments so that they can be downloaded in parallel.
+        fetch_formulae_and_casks(entries.map(&:name), verbose:)
+
+        entries_info.each do |verb, args, options, cls|
+          name = cls.name
 
           preinstall = if cls.preinstall!(*args, **options, no_upgrade:, verbose:)
             puts Formatter.success("#{verb} #{name}")
@@ -82,6 +92,14 @@ module Homebrew
         end
 
         true
+      end
+
+      def self.fetch_formulae_and_casks(names, verbose:)
+        # shell out to `brew fetch` with all the names as arguments so that they can be downloaded in parallel.
+        # use Bundle.brew
+        if !Bundle.brew("fetch", *names, verbose:)
+          puts "Failed to fetch #{names.join(", ")}"
+        end
       end
     end
   end
